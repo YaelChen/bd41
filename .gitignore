@@ -1,0 +1,17 @@
+# User content — not shared
+photos/
+game.yaml
+make_collage.py
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+*.swp
+*.swo
+*~

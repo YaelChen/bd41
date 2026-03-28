@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Piecemaker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0d0d0d;
+      color: #eee;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ── Title Screen ── */
+    #title-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+      text-align: center;
+      padding: 20px;
+    }
+    #title-screen h1 {
+      font-size: clamp(2.5rem, 8vw, 5rem);
+      font-weight: 200;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      color: #fff;
+    }
+    #title-screen p { color: #666; font-size: 1rem; }
+
+    /* ── Buttons ── */
+    .btn {
+      background: transparent;
+      border: 1px solid #444;
+      color: #bbb;
+      padding: 11px 28px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      letter-spacing: 0.08em;
+      border-radius: 3px;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+      min-height: 44px;
+      min-width: 70px;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: #888; color: #fff;
+      background: rgba(255,255,255,0.04);
+    }
+    .btn:disabled { opacity: 0.25; cursor: not-allowed; }
+    .btn.small { padding: 7px 16px; font-size: 0.78rem; min-height: 36px; min-width: 0; }
+    .btn.active { border-color: #888; color: #fff; }
+
+    /* ── Game Screen ── */
+    #game-screen {
+      display: none;
+      flex-direction: column;
+      width: 100%;
+      height: 100vh;
+    }
+
+    #top-bar {
+      flex-shrink: 0;
+      padding: 8px 0 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    #birthday-title {
+      font-size: clamp(1.1rem, 3vw, 1.7rem);
+      font-weight: 300;
+      letter-spacing: 0.06em;
+      color: #c8a96e;
+      direction: rtl;
+    }
+    #photo-counter {
+      font-size: 0.7rem;
+      color: #444;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    /* ── Main row: side nav + image ── */
+    #main-row {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: stretch;
+    }
+
+    .side-nav {
+      flex-shrink: 0;
+      width: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .side-nav .btn {
+      height: 70px;
+      width: 60px;
+      font-size: 1.3rem;
+      padding: 0;
+    }
+
+    #image-area {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 0;
+      overflow: hidden;
+    }
+
+    #image-wrapper {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+    }
+
+    #game-image {
+      display: block;
+      max-width: calc(100vw - 192px);
+      max-height: calc(100vh - 120px);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    #collage-canvas {
+      display: block;
+      max-width: calc(100vw - 192px);
+      max-height: calc(100vh - 120px);
+      user-select: none;
+    }
+
+    /* ── Puzzle SVG overlay ── */
+    #puzzle-overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .piece {
+      fill: #0d0d0d;
+      stroke: #555;
+      stroke-linejoin: round;
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+      transition: opacity 0.55s ease;
+    }
+    .piece.revealed { opacity: 0; }
+    #puzzle-overlay.instant .piece { transition: none; }
+
+    /* Admin mode: transparent fills, clickable pieces */
+    .admin #puzzle-overlay {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .admin #puzzle-overlay .piece {
+      fill: rgba(0,0,0,0.01); /* nearly transparent but catches pointer events */
+      opacity: 1 !important;
+      stroke: #555 !important;
+      transition: none !important;
+    }
+    .admin #puzzle-overlay .piece.selected {
+      fill: rgba(255, 220, 0, 0.15) !important;
+      stroke: #ffdc00 !important;
+      stroke-width: 2.5 !important;
+    }
+
+    /* ── Story banner ── */
+    #story-overlay {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.82));
+      padding: 32px 24px 16px;
+      opacity: 0;
+      transition: opacity 0.9s ease;
+      pointer-events: none;
+    }
+    #story-overlay.visible { opacity: 1; }
+    #story-card { text-align: center; }
+    #story-year { display: none; }
+    #story-text {
+      font-size: 1.15rem;
+      color: #eee;
+      direction: rtl;
+      font-weight: 400;
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+    }
+
+    /* ── Bottom bar ── */
+    #bottom-bar {
+      flex-shrink: 0;
+      padding: 6px 16px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    #controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    #admin-footer {
+      display: flex;
+      justify-content: center;
+    }
+    #admin-btn {
+      background: transparent;
+      border: none;
+      color: #2a2a2a;
+      font-size: 0.7rem;
+      cursor: pointer;
+      padding: 2px 8px;
+      letter-spacing: 0.05em;
+    }
+    #admin-btn:hover { color: #555; }
+    #admin-btn.active { color: #c8a96e; }
+    #step-info {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 100px;
+      gap: 2px;
+    }
+    #step-counter { font-size: 0.72rem; color: #444; letter-spacing: 0.12em; text-transform: uppercase; }
+    #step-label { display: none; }
+
+    /* ── Admin panel ── */
+    #admin-panel {
+      width: 100%;
+      padding: 8px 16px 12px;
+      background: #111;
+      border-top: 1px solid #1e1e1e;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #admin-panel:not([hidden]) { display: flex; }
+    #admin-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #admin-row label { font-size: 0.75rem; color: #666; white-space: nowrap; }
+    #admin-step {
+      width: 52px;
+      background: #1a1a1a;
+      border: 1px solid #444;
+      color: #ccc;
+      padding: 4px 6px;
+      font-size: 0.85rem;
+      border-radius: 2px;
+      outline: none;
+      text-align: center;
+    }
+    #admin-notes {
+      width: 100%;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      color: #bbb;
+      padding: 6px 8px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      resize: none;
+      height: 52px;
+      border-radius: 2px;
+      outline: none;
+    }
+
+    @media (max-width: 500px) {
+      #title-screen h1 { letter-spacing: 0.2em; }
+      .btn { padding: 10px 14px; font-size: 0.82rem; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="title-screen">
+  <h1>Piecemaker</h1>
+  <p>Guess the memory before it fully reveals</p>
+  <button class="btn" id="start-btn">Start</button>
+</div>
+
+<div id="game-screen">
+  <div id="top-bar">
+    <div id="birthday-title"></div>
+    <span id="photo-counter"></span>
+  </div>
+
+  <div id="main-row">
+    <div class="side-nav">
+      <button class="btn" id="prev-btn">&#9664;</button>
+    </div>
+
+    <div id="image-area">
+      <div id="image-wrapper">
+        <img id="game-image" alt="">
+        <canvas id="collage-canvas" style="display:none"></canvas>
+        <svg id="puzzle-overlay" preserveAspectRatio="none"
+             xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="story-overlay">
+          <div id="story-card">
+            <div id="story-year"></div>
+            <div id="story-text" dir="auto"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-nav">
+      <button class="btn" id="next-btn">&#9654;</button>
+    </div>
+  </div>
+
+  <div id="bottom-bar">
+    <div id="controls">
+      <button class="btn" id="unreveal-btn">&#8617; Undo</button>
+      <div id="step-info">
+        <div id="step-counter"></div>
+        <div id="step-label"></div>
+      </div>
+      <button class="btn" id="reveal-btn">Reveal &#9654;</button>
+      <button class="btn" id="randomize-btn" style="display:none">&#9861; Randomize</button>
+    </div>
+    <div id="admin-footer">
+      <button id="admin-btn">&#9881;</button>
+    </div>
+  </div>
+
+  <div id="admin-panel" hidden>
+    <div id="admin-row">
+      <label>Step</label>
+      <input type="number" id="admin-step" value="1" min="1" max="20">
+      <button class="btn small" id="admin-clear">Clear</button>
+    </div>
+    <textarea id="admin-notes" readonly placeholder="Click pieces to select…"></textarea>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  let gameData = null;
+  let currentPhotoIndex = 0;
+  let currentStep = 1;
+  let photoSteps = [];
+  let adminMode = false;
+  let selectedCells = new Set();
+
+  // ── Jigsaw path generation ─────────────────────────────────
+  // outward normal for clockwise traversal: rotate direction 90° → (dy/len, -dx/len)
+
+  function jigEdge(x1, y1, x2, y2, dir) {
+    if (!dir) return ` L${x2} ${y2}`;
+    const dx = x2-x1, dy = y2-y1, len = Math.hypot(dx, dy);
+    const nx = dy/len, ny = -dx/len;
+    const h = 0.22 * len * dir;
+    const at = (t, n=0) =>
+      `${+(x1+t*dx+n*nx).toFixed(1)} ${+(y1+t*dy+n*ny).toFixed(1)}`;
+    // two cubic beziers: flat→30%, bezier to peak at 50%, bezier back, 70%→flat
+    return ` L${at(.3)} C${at(.3,h*.7)},${at(.45,h)},${at(.5,h)}` +
+           ` C${at(.55,h)},${at(.7,h*.7)},${at(.7)} L${x2} ${y2}`;
+  }
+
+  function piecePath(c, r, W, H, cols, rows) {
+    const x = c*W, y = r*H;
+    const hD = i => i%2===0 ?  1 : -1;
+    const vD = i => i%2===0 ?  1 : -1;
+    const T = r===0        ? 0 : -hD(r-1);
+    const B = r===rows-1   ? 0 :  hD(r);
+    const L = c===0        ? 0 : -vD(c-1);
+    const R = c===cols-1   ? 0 :  vD(c);
+    return `M${x} ${y}` +
+      jigEdge(x,   y,   x+W, y,   T) +   // top:    L→R
+      jigEdge(x+W, y,   x+W, y+H, R) +   // right:  T→B
+      jigEdge(x+W, y+H, x,   y+H, B) +   // bottom: R→L
+      jigEdge(x,   y+H, x,   y,   L) +   // left:   B→T
+      ' Z';
+  }
+
+  // ── Load YAML ──────────────────────────────────────────────
+
+  async function loadGame() {
+    const res = await fetch('game.yaml');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    gameData = jsyaml.load(await res.text());
+  }
+
+  // ── Start ──────────────────────────────────────────────────
+
+  function startGame() {
+    photoSteps = gameData.photos.map(() => 1);
+    if (gameData.page_title) document.title = gameData.page_title;
+    if (gameData.game_subtitle) document.getElementById('birthday-title').textContent = gameData.game_subtitle;
+    document.getElementById('title-screen').style.display = 'none';
+    document.getElementById('game-screen').style.display = 'flex';
+    loadPhoto(0);
+  }
+
+  // ── Load photo ─────────────────────────────────────────────
+
+  function loadPhoto(index) {
+    currentPhotoIndex = index;
+    currentStep = photoSteps[index] ?? 1;
+    const photo = gameData.photos[index];
+
+    document.getElementById('photo-counter').textContent =
+      `Photo ${index + 1} of ${gameData.photos.length}`;
+
+    const so = document.getElementById('story-overlay');
+    so.style.transition = 'none';
+    so.classList.remove('visible');
+    requestAnimationFrame(() => { so.style.transition = ''; });
+
+    document.getElementById('puzzle-overlay').innerHTML = '';
+
+    if (photo.is_collage) {
+      exitCollage(); // reset display state first (clears any previous collage state)
+      loadCollage(photo);
+      updateNavButtons();
+      return;
+    }
+
+    exitCollage();
+
+    const img = document.getElementById('game-image');
+    img.style.visibility = 'hidden';
+    img.onload = null;
+    img.onload = () => {
+      buildOverlay(photo);
+      img.style.visibility = '';
+      updateUI();
+      if (currentStep === photo.reveal_steps.length) showStory(photo);
+    };
+    img.onerror = () => console.error('Image load failed');
+    img.src = `photos/${encodeURIComponent(photo.filename)}`;
+  }
+
+  // ── Build SVG puzzle overlay ───────────────────────────────
+
+  function buildOverlay(photo) {
+    const img = document.getElementById('game-image');
+    const svg = document.getElementById('puzzle-overlay');
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    const cols = photo.grid_cols, rows = photo.grid_rows;
+    const W = nw / cols, H = nh / rows;
+
+    svg.setAttribute('viewBox', `0 0 ${nw} ${nh}`);
+
+    const cellToStep = {};
+    for (const s of photo.reveal_steps)
+      for (const c of s.cells) cellToStep[c] = s.step;
+
+    svg.innerHTML = '';
+    const NS = 'http://www.w3.org/2000/svg';
+    const total = cols * rows;
+    for (let i = 1; i <= total; i++) {
+      const r = Math.floor((i-1) / cols), c = (i-1) % cols;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', piecePath(c, r, W, H, cols, rows));
+      path.setAttribute('class', 'piece');
+      path.dataset.cell = i;
+      path.dataset.step = cellToStep[i] ?? 999;
+      svg.appendChild(path);
+    }
+
+    svg.classList.add('instant');
+    applyReveal(currentStep);
+    requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.remove('instant')));
+  }
+
+  // ── Apply reveal state ─────────────────────────────────────
+
+  function applyReveal(stepNum) {
+    document.querySelectorAll('#puzzle-overlay .piece').forEach(p => {
+      p.classList.toggle('revealed', +p.dataset.step <= stepNum);
+    });
+  }
+
+  // ── Reveal / Unreveal ──────────────────────────────────────
+
+  function reveal() {
+    const photo = gameData.photos[currentPhotoIndex];
+    if (currentStep >= photo.reveal_steps.length) return;
+    currentStep++;
+    photoSteps[currentPhotoIndex] = currentStep;
+    applyReveal(currentStep);
+    if (currentStep === photo.reveal_steps.length)
+      setTimeout(() => showStory(photo), 650);
+    updateUI();
+  }
+
+  function unreveal() {
+    if (currentStep <= 1) return;
+    document.getElementById('story-overlay').classList.remove('visible');
+    currentStep--;
+    photoSteps[currentPhotoIndex] = currentStep;
+    applyReveal(currentStep);
+    updateUI();
+  }
+
+  function showStory(photo) {
+    document.getElementById('story-year').textContent = photo.year ?? '';
+    document.getElementById('story-text').textContent = photo.story ?? '';
+    document.getElementById('story-overlay').classList.add('visible');
+  }
+
+  // ── Update UI state ────────────────────────────────────────
+
+  function updateNavButtons() {
+    const n = gameData.photos.length;
+    document.getElementById('prev-btn').disabled = currentPhotoIndex <= 0;
+    document.getElementById('next-btn').disabled = currentPhotoIndex >= n - 1;
+  }
+
+  function updateUI() {
+    const photo = gameData.photos[currentPhotoIndex];
+    const maxStep = photo.reveal_steps.length;
+
+    document.getElementById('step-counter').textContent = `Step ${currentStep} / ${maxStep}`;
+    const sd = photo.reveal_steps.find(s => s.step === currentStep);
+    document.getElementById('step-label').textContent = sd ? sd.label : '';
+
+    document.getElementById('reveal-btn').disabled   = currentStep >= maxStep;
+    document.getElementById('unreveal-btn').disabled = currentStep <= 1;
+    updateNavButtons();
+  }
+
+  // ── Admin mode ─────────────────────────────────────────────
+
+  function toggleAdmin() {
+    adminMode = !adminMode;
+    document.getElementById('game-screen').classList.toggle('admin', adminMode);
+    document.getElementById('admin-panel').hidden = !adminMode;
+    document.getElementById('admin-btn').classList.toggle('active', adminMode);
+
+    if (!adminMode) {
+      clearAdminSelection();
+      const svg = document.getElementById('puzzle-overlay');
+      svg.classList.add('instant');
+      applyReveal(currentStep);
+      requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.remove('instant')));
+    }
+  }
+
+  function handlePieceClick(e) {
+    if (!adminMode) return;
+    const piece = e.target.closest('.piece');
+    if (!piece) return;
+    const cell = +piece.dataset.cell;
+    if (selectedCells.has(cell)) {
+      selectedCells.delete(cell);
+      piece.classList.remove('selected');
+    } else {
+      selectedCells.add(cell);
+      piece.classList.add('selected');
+    }
+    updateAdminOutput();
+  }
+
+  function updateAdminOutput() {
+    const step = document.getElementById('admin-step').value;
+    const cells = [...selectedCells].sort((a, b) => a - b).join(' ');
+    document.getElementById('admin-notes').value = cells ? `${step}: ${cells}` : '';
+  }
+
+  function clearAdminSelection() {
+    selectedCells.clear();
+    document.querySelectorAll('.piece.selected').forEach(p => p.classList.remove('selected'));
+    document.getElementById('admin-notes').value = '';
+  }
+
+  // ── Collage ────────────────────────────────────────────────
+
+  let collageSourceImages = null; // loaded once, cached
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  async function loadCollageSourceImages(photo) {
+    if (collageSourceImages) return collageSourceImages;
+    const srcs = photo.collage_source_photos;
+    collageSourceImages = await Promise.all(
+      srcs.map(f => loadImage(`photos/${encodeURIComponent(f)}`))
+    );
+    return collageSourceImages;
+  }
+
+  function renderCollage(photo, sources) {
+    const faceCells = new Set(photo.collage_face_cells);
+    const cols = photo.grid_cols, rows = photo.grid_rows;
+    const CELL = 96;
+    const canvas = document.getElementById('collage-canvas');
+    canvas.width  = cols * CELL;
+    canvas.height = rows * CELL;
+    const ctx = canvas.getContext('2d');
+
+    for (let i = 1; i <= cols * rows; i++) {
+      const row = Math.floor((i - 1) / cols);
+      const col = (i - 1) % cols;
+      const rx0 = col / cols, ry0 = row / rows;
+      const rx1 = (col + 1) / cols, ry1 = (row + 1) / rows;
+
+      const src = sources[Math.floor(Math.random() * sources.length)];
+
+      const sx = Math.round(rx0 * src.naturalWidth);
+      const sy = Math.round(ry0 * src.naturalHeight);
+      const sw = Math.round(rx1 * src.naturalWidth) - sx;
+      const sh = Math.round(ry1 * src.naturalHeight) - sy;
+      ctx.drawImage(src, sx, sy, sw, sh, col * CELL, row * CELL, CELL, CELL);
+    }
+  }
+
+  async function loadCollage(photo) {
+    const img = document.getElementById('game-image');
+    const canvas = document.getElementById('collage-canvas');
+    const svg = document.getElementById('puzzle-overlay');
+    const randBtn = document.getElementById('randomize-btn');
+    const revealBtn = document.getElementById('reveal-btn');
+    const unrevealBtn = document.getElementById('unreveal-btn');
+    const stepInfo = document.getElementById('step-info');
+
+    img.style.display = 'none';
+    canvas.style.display = 'block';
+    svg.innerHTML = '';
+    randBtn.style.display = '';
+    revealBtn.style.display = 'none';
+    unrevealBtn.style.display = 'none';
+    stepInfo.style.display = 'none';
+
+    document.getElementById('step-counter').textContent = '';
+    document.getElementById('step-label').textContent = '';
+
+    const sources = await loadCollageSourceImages(photo);
+    renderCollage(photo, sources);
+  }
+
+  function exitCollage() {
+    const img = document.getElementById('game-image');
+    const canvas = document.getElementById('collage-canvas');
+    const randBtn = document.getElementById('randomize-btn');
+    const revealBtn = document.getElementById('reveal-btn');
+    const unrevealBtn = document.getElementById('unreveal-btn');
+    const stepInfo = document.getElementById('step-info');
+
+    img.style.display = '';
+    canvas.style.display = 'none';
+    randBtn.style.display = 'none';
+    revealBtn.style.display = '';
+    unrevealBtn.style.display = '';
+    stepInfo.style.display = '';
+  }
+
+  // ── Keyboard ───────────────────────────────────────────────
+
+  document.addEventListener('keydown', e => {
+    if (!gameData) return;
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    switch (e.key) {
+      case ' ': case 'ArrowRight': e.preventDefault(); reveal();   break;
+      case 'ArrowLeft':            e.preventDefault(); unreveal(); break;
+      case 'PageDown': e.preventDefault();
+        if (currentPhotoIndex < gameData.photos.length - 1) loadPhoto(currentPhotoIndex + 1);
+        break;
+      case 'PageUp': e.preventDefault();
+        if (currentPhotoIndex > 0) loadPhoto(currentPhotoIndex - 1);
+        break;
+    }
+  });
+
+  // ── Button wiring ──────────────────────────────────────────
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+  document.getElementById('reveal-btn').addEventListener('click', reveal);
+  document.getElementById('unreveal-btn').addEventListener('click', unreveal);
+  document.getElementById('next-btn').addEventListener('click', () => {
+    if (currentPhotoIndex < gameData.photos.length - 1) loadPhoto(currentPhotoIndex + 1);
+  });
+  document.getElementById('prev-btn').addEventListener('click', () => {
+    if (currentPhotoIndex > 0) loadPhoto(currentPhotoIndex - 1);
+  });
+  document.getElementById('randomize-btn').addEventListener('click', () => {
+    const photo = gameData.photos[currentPhotoIndex];
+    if (photo.is_collage && collageSourceImages) renderCollage(photo, collageSourceImages);
+  });
+  document.getElementById('admin-btn').addEventListener('click', toggleAdmin);
+  document.getElementById('admin-clear').addEventListener('click', clearAdminSelection);
+  document.getElementById('admin-step').addEventListener('input', updateAdminOutput);
+  document.getElementById('puzzle-overlay').addEventListener('click', handlePieceClick);
+
+  // ── Boot ───────────────────────────────────────────────────
+
+  loadGame().catch(err => {
+    console.error('Failed to load game.yaml:', err);
+    const p = document.querySelector('#title-screen p');
+    if (p) p.textContent = 'Error loading game data.';
+  });
+
+})();
+</script>
+</body>
+</html>
