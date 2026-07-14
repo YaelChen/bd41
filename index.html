@@ -227,7 +227,7 @@
       background: transparent;
       border: none;
       color: #2a2a2a;
-      font-size: 0.7rem;
+      font-size: 1.2rem;
       cursor: pointer;
       padding: 2px 8px;
       letter-spacing: 0.05em;
@@ -350,6 +350,11 @@
       <label>Step</label>
       <input type="number" id="admin-step" value="1" min="1" max="20">
       <button class="btn small" id="admin-clear">Clear</button>
+    </div>
+    <div id="admin-row">
+      <label>Load cells</label>
+      <input type="text" id="admin-paste" placeholder="Paste numbers to select…" style="flex:1;background:#1a1a1a;border:1px solid #444;color:#ccc;padding:3px 6px;border-radius:4px;font-size:0.75rem;">
+      <button class="btn small" id="admin-load">Load</button>
     </div>
     <textarea id="admin-notes" readonly placeholder="Click pieces to select…"></textarea>
   </div>
@@ -589,6 +594,19 @@
     document.getElementById('admin-notes').value = '';
   }
 
+  function loadCellsFromPaste() {
+    const text = document.getElementById('admin-paste').value;
+    const nums = text.match(/\d+/g);
+    if (!nums) return;
+    nums.map(Number).forEach(cell => {
+      if (cell < 1 || cell > 640) return;
+      selectedCells.add(cell);
+      const piece = document.querySelector(`.piece[data-cell="${cell}"]`);
+      if (piece) piece.classList.add('selected');
+    });
+    updateAdminOutput();
+  }
+
   // ── Collage ────────────────────────────────────────────────
 
   let collageSourceImages = null; // loaded once, cached
@@ -711,6 +729,7 @@
   document.getElementById('admin-btn').addEventListener('click', toggleAdmin);
   document.getElementById('admin-clear').addEventListener('click', clearAdminSelection);
   document.getElementById('admin-step').addEventListener('input', updateAdminOutput);
+  document.getElementById('admin-load').addEventListener('click', loadCellsFromPaste);
   document.getElementById('puzzle-overlay').addEventListener('click', handlePieceClick);
 
   // ── Boot ───────────────────────────────────────────────────
